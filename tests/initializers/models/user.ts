@@ -40,8 +40,8 @@ export type UserHydratedDocument = HydratedDocument<IUser, IUserDocumentOverride
 
 export type UserModelType = Model<
   IUser,
-  ToMapQueryHelpers<IUser, UserHydratedDocument, IUserVirtuals> &
-    ToRecordsQueryHelpers<IUser, UserHydratedDocument, IUserVirtuals>,
+  ToMapQueryHelpers<IUser, UserHydratedDocument, IUserVirtuals>
+    & ToRecordsQueryHelpers<IUser, UserHydratedDocument, IUserVirtuals>,
   IUserDocumentOverrides,
   IUserVirtuals,
   UserHydratedDocument

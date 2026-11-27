@@ -420,6 +420,8 @@ yarn typecheck  # type checking with TypeScript 7 and 6, including the type test
 yarn ci         # build, attw, lint, typecheck, test
 ```
 
+Linting uses ESLint 10 with the rules of `eslint-config-airbnb-base` ported to the flat config (`eslint/airbnb-base.js`, with formatting rules from `@stylistic/eslint-plugin` and import rules from `eslint-plugin-import-x`); the project's own preferences are in `eslint.config.js`.
+
 Tests use `mongodb-memory-server` for in-memory MongoDB testing. The type tests in `tests/types/*.test-d.ts` use [`expect-type`](https://github.com/mmkal/expect-type) and are only checked by the TypeScript compilers.
 
 TypeScript 7 and 6 are installed side by side, as [recommended](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) while tools adopt TypeScript 7:

@@ -34,8 +34,8 @@ export interface ICustomerVirtuals {
 
 export type CustomerInstance = HydratedDocument<ICustomer, ICustomerVirtuals>;
 
-type CustomerQueryHelpers = ToMapQueryHelpers<ICustomer, CustomerInstance, ICustomerVirtuals> &
-  ToRecordsQueryHelpers<ICustomer, CustomerInstance, ICustomerVirtuals>;
+type CustomerQueryHelpers = ToMapQueryHelpers<ICustomer, CustomerInstance, ICustomerVirtuals>
+  & ToRecordsQueryHelpers<ICustomer, CustomerInstance, ICustomerVirtuals>;
 
 export type CustomerModelType = Model<
   ICustomer,

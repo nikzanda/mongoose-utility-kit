@@ -30,8 +30,8 @@ type MyModelHydratedDocument = HydratedDocument<IMyModel, IMyModelVirtuals>;
 
 declare const MyModel: Model<
   IMyModel,
-  ToMapQueryHelpers<IMyModel, MyModelHydratedDocument, IMyModelVirtuals> &
-    ToRecordsQueryHelpers<IMyModel, MyModelHydratedDocument, IMyModelVirtuals>,
+  ToMapQueryHelpers<IMyModel, MyModelHydratedDocument, IMyModelVirtuals>
+    & ToRecordsQueryHelpers<IMyModel, MyModelHydratedDocument, IMyModelVirtuals>,
   {},
   IMyModelVirtuals,
   MyModelHydratedDocument
