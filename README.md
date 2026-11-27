@@ -14,7 +14,7 @@ A set of utility functions and plugins to simplify common `mongoose` operations.
 
 ## Installation
 
-[mongoose](https://www.npmjs.com/package/mongoose) >=8 is required as peer dependency
+[mongoose](https://www.npmjs.com/package/mongoose) 8.x or 9.x is required as peer dependency, and Node.js 24 or later
 
 ```sh
 npm install mongoose-utility-kit
@@ -406,6 +406,13 @@ interface ToRecordsQueryHelpers<RawDocType, HydratedDocType, TVirtuals = {}> {
 
 ## Development
 
+The repository uses the latest Node.js 24 (see `.nvmrc`):
+
+```sh
+nvm use
+yarn install
+```
+
 ```sh
 yarn test       # runtime tests (Jest + mongodb-memory-server)
 yarn typecheck  # type checking, including the type tests in tests/types
@@ -420,7 +427,7 @@ Tests use `mongodb-memory-server` for in-memory MongoDB testing. The type tests 
 
 - mongoose 8.x / 9.x
 - TypeScript 5.0+
-- Node.js 18+
+- Node.js 24+
 
 ## License
 

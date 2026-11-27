@@ -39,5 +39,16 @@ module.exports = {
     'require-await': 'warn',
     curly: ['warn', 'all'],
     'func-names': 'off',
+    // airbnb's globs (e.g. `tests/**`) are resolved against the working directory, so they fail
+    // when ESLint runs from another folder (e.g. in an editor): match on any path instead
+    'import/no-extraneous-dependencies': ['error', {
+      devDependencies: [
+        '**/tests/**',
+        '**/*.config.{js,cjs,mjs,ts}',
+        '**/.eslintrc.{js,cjs}',
+      ],
+      optionalDependencies: false,
+      packageDir: __dirname,
+    }],
   },
 };

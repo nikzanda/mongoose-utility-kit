@@ -17,24 +17,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [18, 20, 22, 24]
+        # Supported Node.js versions: package.json "engines" (>=24)
+        node-version: [24, 26]
         mongoose-version: [8, 9]
-        exclude:
-          - node-version: 18
-            mongoose-version: 9
 
     name: Node ${{ matrix.node-version }} / Mongoose ${{ matrix.mongoose-version }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
+          cache: yarn
 
       - name: Install dependencies
-        run: yarn
+        run: yarn install --frozen-lockfile
 
       - name: Install mongoose ${{ matrix.mongoose-version }}
         run: yarn add --dev mongoose@${{ matrix.mongoose-version }}
