@@ -414,19 +414,25 @@ yarn install
 ```
 
 ```sh
+yarn build      # ESM + CommonJS bundles and declarations with tsdown
 yarn test       # runtime tests (Jest + mongodb-memory-server)
-yarn typecheck  # type checking, including the type tests in tests/types
+yarn typecheck  # type checking with TypeScript 7 and 6, including the type tests in tests/types
 yarn ci         # build, attw, lint, typecheck, test
 ```
 
-Tests use `mongodb-memory-server` for in-memory MongoDB testing. The type tests in `tests/types/*.test-d.ts` use [`expect-type`](https://github.com/mmkal/expect-type) and are only checked by `tsc`.
+Tests use `mongodb-memory-server` for in-memory MongoDB testing. The type tests in `tests/types/*.test-d.ts` use [`expect-type`](https://github.com/mmkal/expect-type) and are only checked by the TypeScript compilers.
+
+TypeScript 7 and 6 are installed side by side, as [recommended](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) while tools adopt TypeScript 7:
+
+- `@typescript/native` is TypeScript 7: its native `tsc` is the main type check.
+- `typescript` is `@typescript/typescript6`, the TypeScript 6 compiler API used by the tools that do not support TypeScript 7 yet (ts-jest, typescript-eslint, the declarations of tsdown); its compiler is `tsc6`.
 
 `yarn test` runs Jest with `--experimental-vm-modules`: the MongoDB driver used by Mongoose 9 loads `os` with a dynamic `import()`, which fails in Jest's default CommonJS environment and makes the connection fail with `Missing required sub-document 'driver' in the client metadata document`.
 
 ## Compatibility
 
 - mongoose 8.x / 9.x
-- TypeScript 5.0+
+- TypeScript 5.0+ (verified with 5.0 to 7.0 and `skipLibCheck: true`; without it, the declarations of Mongoose and `@types/node` themselves need a newer TypeScript)
 - Node.js 24+
 
 ## License

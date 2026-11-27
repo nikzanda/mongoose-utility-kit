@@ -10,6 +10,10 @@
     "populated"
   ],
   "main": "dist/index.js",
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
   "type": "module",
   "repository": "git@github.com:nikzanda/mongoose-utility-kit.git",
   "author": "Nicolò Zandarin <nikzanda@hotmail.it>",
@@ -26,10 +30,10 @@
   },
   "scripts": {
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "build": "tsup",
+    "build": "tsdown",
     "check-exports": "attw --pack .",
     "lint": "eslint --fix . --ext .ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc6 --noEmit",
     "ci": "yarn build && yarn check-exports && yarn lint && yarn typecheck && yarn test",
     "local-release": "changeset version && changeset publish",
     "prepublishOnly": "yarn ci"
@@ -41,6 +45,7 @@
     "@types/node": "^24.19.4",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.74.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "eslint": "^8.2.0",
     "eslint-config-airbnb-base": "^15.0.0",
     "eslint-plugin-import": "^2.32.0",
@@ -50,8 +55,8 @@
     "mongoose": "^9.13.1",
     "mongoose-lean-virtuals": "^2.1.0",
     "ts-jest": "^29.4.15",
-    "tsup": "^8.5.1",
-    "typescript": "^6.0.3"
+    "tsdown": "^0.23.7",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "peerDependencies": {
     "mongoose": "^8.0.0 || ^9.0.0"

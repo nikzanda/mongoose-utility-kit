@@ -39,6 +39,9 @@ module.exports = {
     'require-await': 'warn',
     curly: ['warn', 'all'],
     'func-names': 'off',
+    // TypeScript already checks that imports resolve (`yarn typecheck`), also for packages with
+    // an `exports` map only, which this rule's Node resolver does not support (e.g. tsdown)
+    'import/no-unresolved': 'off',
     // airbnb's globs (e.g. `tests/**`) are resolved against the working directory, so they fail
     // when ESLint runs from another folder (e.g. in an editor): match on any path instead
     'import/no-extraneous-dependencies': ['error', {
