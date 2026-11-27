@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import { Error as MongooseError, Types } from 'mongoose';
 import {
   areIdsEqual,
   ensurePopulated,
@@ -10,9 +10,41 @@ import {
 } from '../src';
 import User, { UserHydratedDocument } from './initializers/models/user';
 import Comment, { IComment } from './initializers/models/comment';
+import Customer, { CustomerInstance } from './initializers/models/customer';
+import Tag from './initializers/models/tag';
+
+/**
+ * An ObjectId created by another copy of `bson` (e.g. a different version nested in node_modules):
+ * same shape and `_bsontype`, but `instanceof Types.ObjectId` is false.
+ */
+class ForeignObjectId {
+  readonly #hex: string;
+
+  constructor(hex: string) {
+    this.#hex = hex;
+  }
+
+  // eslint-disable-next-line class-methods-use-this
+  get _bsontype() {
+    return 'ObjectId' as const;
+  }
+
+  get id() {
+    return Buffer.from(this.#hex, 'hex');
+  }
+
+  toHexString() {
+    return this.#hex;
+  }
+
+  toString() {
+    return this.#hex;
+  }
+}
 
 let user: UserHydratedDocument;
 let user2: UserHydratedDocument;
+let customer: CustomerInstance;
 
 beforeAll(async () => {
   user = await User.create({
@@ -46,6 +78,16 @@ beforeAll(async () => {
   await Comment.create({
     user,
     text: 'post comment',
+  });
+
+  await Tag.create([
+    { _id: 'tag-a', name: 'A' },
+    { _id: 'tag-b', name: 'B' },
+  ]);
+
+  customer = await Customer.create({
+    name: 'ACME',
+    tags: ['tag-a'],
   });
 });
 
@@ -82,6 +124,32 @@ describe('getPopulatedDocumentId', () => {
   it('should handle null or undefined input gracefully', () => {
     expect(() => getPopulatedDocumentId(null as any)).toThrow('Expected a populated document or ObjectId, got: object');
     expect(() => getPopulatedDocumentId(undefined as any)).toThrow('Expected a populated document or ObjectId, got: undefined');
+  });
+
+  it('should return a raw string id of a reference that is not populated', () => {
+    expect(getPopulatedDocumentId(customer.tags[0])).toBe('tag-a');
+  });
+
+  it('should return the string id of a populated document with a string _id', async () => {
+    const populated = await Customer
+      .findById(customer._id)
+      .populate('tags')
+      .orFail();
+    expect(getPopulatedDocumentId(populated.tags[0])).toBe('tag-a');
+  });
+
+  it('should accept falsy ids that are not null or undefined', () => {
+    expect(getPopulatedDocumentId({ _id: 0 } as any)).toBe('0');
+    expect(getPopulatedDocumentId(0 as any)).toBe('0');
+  });
+
+  it('should return the hex string of an ObjectId created by another copy of bson', () => {
+    const hex = new Types.ObjectId().toHexString();
+    expect(getPopulatedDocumentId(new ForeignObjectId(hex) as any)).toBe(hex);
+  });
+
+  it('should throw for a document without _id', () => {
+    expect(() => getPopulatedDocumentId({ _id: undefined } as any)).toThrow('Expected a populated document or ObjectId, got: object');
   });
 });
 
@@ -137,6 +205,23 @@ describe('findOrReturnInstance', () => {
     expect(result.id).toBe(user.id);
     expect(result.name).toBe(user.name);
     expect(checkType(result)).toBe(true);
+  });
+
+  it('should find a document of a model with string ids', async () => {
+    const result = await findOrReturnInstance(customer.tags[0], Tag);
+    expect(result._id).toBe('tag-a');
+  });
+
+  it('should reject as not found when the id is null or undefined', async () => {
+    await expect(findOrReturnInstance(undefined, User))
+      .rejects.toThrow(MongooseError.DocumentNotFoundError);
+    await expect(findOrReturnInstance(null, User, new Error('Missing user')))
+      .rejects.toThrow('Missing user');
+  });
+
+  it('should reject with a CastError for an invalid string ID', async () => {
+    await expect(findOrReturnInstance('not-a-valid-objectid', User))
+      .rejects.toThrow(MongooseError.CastError);
   });
 });
 
@@ -210,6 +295,40 @@ describe('findOrReturnManyInstances', () => {
     expect(ids).toContain(user.id);
     expect(ids).toContain(user2.id);
   });
+
+  it('should skip null and undefined values', async () => {
+    const result = await findOrReturnManyInstances(
+      [user, null, undefined, user2._id.toString()],
+      User,
+    );
+    expect(result).toHaveLength(2);
+    const ids = result.map((u) => u.id);
+    expect(ids).toContain(user.id);
+    expect(ids).toContain(user2.id);
+  });
+
+  it('should find documents of a model with string ids', async () => {
+    const result = await findOrReturnManyInstances(['tag-a', 'tag-b'], Tag);
+    expect(result.map((tag) => tag._id).sort()).toEqual(['tag-a', 'tag-b']);
+  });
+
+  it('should accept an array of references that are not populated', async () => {
+    const result = await findOrReturnManyInstances(customer.tags, Tag);
+    expect(result.map((tag) => tag._id)).toEqual(['tag-a']);
+  });
+
+  it('should find documents by ObjectIds created by another copy of bson', async () => {
+    const result = await findOrReturnManyInstances(
+      [new ForeignObjectId(user._id.toHexString()) as unknown as Types.ObjectId],
+      User,
+    );
+    expect(result.map((u) => u.id)).toEqual([user.id]);
+  });
+
+  it('should reject with a CastError for an invalid string ID', async () => {
+    await expect(findOrReturnManyInstances(['not-a-valid-objectid'], User))
+      .rejects.toThrow(MongooseError.CastError);
+  });
 });
 
 describe('isPopulated', () => {
@@ -240,6 +359,15 @@ describe('isPopulated', () => {
     const plainObj = { _id: new Types.ObjectId(), name: 'test' };
     expect(isPopulated(plainObj as any)).toBe(true);
   });
+
+  it('should return false for an ObjectId created by another copy of bson', () => {
+    const foreign = new ForeignObjectId(new Types.ObjectId().toHexString());
+    expect(isPopulated(foreign as any)).toBe(false);
+  });
+
+  it('should return false for a raw string id', () => {
+    expect(isPopulated(customer.tags[0])).toBe(false);
+  });
 });
 
 describe('toObjectId', () => {
@@ -264,6 +392,30 @@ describe('toObjectId', () => {
 
   it('should throw for an invalid hex string', () => {
     expect(() => toObjectId('not-a-valid-objectid')).toThrow();
+  });
+
+  it('should throw instead of generating a new ObjectId for null, undefined and numbers', () => {
+    expect(() => toObjectId(null as any)).toThrow('Cannot convert null to an ObjectId');
+    expect(() => toObjectId(undefined as any)).toThrow('Cannot convert undefined to an ObjectId');
+    expect(() => toObjectId(12 as any)).toThrow('Cannot convert number to an ObjectId');
+  });
+
+  it('should throw for a document without _id', () => {
+    expect(() => toObjectId({ _id: undefined } as any)).toThrow('Cannot convert undefined to an ObjectId');
+  });
+
+  it('should convert the hex string _id of a document', () => {
+    const hex = new Types.ObjectId().toHexString();
+    const result = toObjectId({ _id: hex } as any);
+    expect(result).toBeInstanceOf(Types.ObjectId);
+    expect(result.toHexString()).toBe(hex);
+  });
+
+  it('should convert an ObjectId created by another copy of bson', () => {
+    const hex = new Types.ObjectId().toHexString();
+    const result = toObjectId(new ForeignObjectId(hex) as any);
+    expect(result).toBeInstanceOf(Types.ObjectId);
+    expect(result.toHexString()).toBe(hex);
   });
 });
 
@@ -311,6 +463,21 @@ describe('areIdsEqual', () => {
       .orFail();
     expect(areIdsEqual(comment.user, user._id)).toBe(true);
   });
+
+  it('should return false instead of throwing for a document without _id', () => {
+    expect(areIdsEqual({ _id: undefined }, user._id)).toBe(false);
+    expect(areIdsEqual(user._id, { _id: null })).toBe(false);
+  });
+
+  it('should compare string ids', async () => {
+    const tag = await Tag.findById('tag-a').orFail();
+    expect(areIdsEqual(customer.tags[0], tag)).toBe(true);
+    expect(areIdsEqual(customer.tags[0], 'tag-b')).toBe(false);
+  });
+
+  it('should compare ObjectIds created by another copy of bson', () => {
+    expect(areIdsEqual(new ForeignObjectId(user._id.toHexString()) as any, user)).toBe(true);
+  });
 });
 
 describe('ensurePopulated', () => {
@@ -337,5 +504,10 @@ describe('ensurePopulated', () => {
 
   it('should throw when given undefined', () => {
     expect(() => ensurePopulated(undefined as any)).toThrow('Expected a populated document, got: undefined');
+  });
+
+  it('should throw when given an ObjectId created by another copy of bson', () => {
+    const foreign = new ForeignObjectId(new Types.ObjectId().toHexString());
+    expect(() => ensurePopulated(foreign as any)).toThrow('Expected a populated document, got: object');
   });
 });

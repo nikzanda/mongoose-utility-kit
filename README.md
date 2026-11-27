@@ -67,7 +67,7 @@ export interface IComment {
 
 #### `isPopulated`
 
-Type guard to check if a `PopulatedDoc` field is a populated document or an ObjectId:
+Type guard to check if a `PopulatedDoc` field is a populated document or a raw id (an ObjectId, also one created by another copy of `bson`, a string or a number):
 
 ```ts
 import { isPopulated } from "mongoose-utility-kit";
@@ -78,8 +78,8 @@ if (isPopulated(comment.user)) {
   // TypeScript knows comment.user is UserHydratedDocument
   console.log(comment.user.name);
 } else {
-  // comment.user is an ObjectId
-  console.log(comment.user.toString());
+  // comment.user is an ObjectId, or undefined if the field is not set
+  console.log(comment.user?.toString());
 }
 ```
 
@@ -102,7 +102,7 @@ ensurePopulated(comment2.user); // Error: Expected a populated document
 
 #### `getPopulatedDocumentId`
 
-Extract the `_id` as a string from a field that may or may not be populated:
+Extract the `_id` as a string from a field that may or may not be populated. Works with ObjectIds and with string or numeric ids:
 
 ```ts
 import { getPopulatedDocumentId } from "mongoose-utility-kit";
@@ -131,16 +131,19 @@ toObjectId(someObjectId);
 // From a string — constructs a new ObjectId
 toObjectId("507f191e810c19729de860ea");
 
-// From a Document — extracts _id
+// From a Document — converts its _id
 toObjectId(userDocument);
 
 // Throws on invalid string
 toObjectId("invalid"); // Error!
+
+// Throws on anything that is not an id, instead of generating a new ObjectId
+toObjectId(undefined as any); // Error: Cannot convert undefined to an ObjectId
 ```
 
 #### `areIdsEqual`
 
-Compare two values by their underlying MongoDB ID. Accepts strings, ObjectIds, Documents, and populated documents. Returns `false` for `null` or `undefined`:
+Compare two values by their underlying MongoDB ID. Accepts strings, numbers, ObjectIds, Documents, lean documents and populated documents. Returns `false` when an ID cannot be determined: `null`, `undefined`, or a document without `_id`:
 
 ```ts
 import { areIdsEqual } from "mongoose-utility-kit";
@@ -149,11 +152,13 @@ areIdsEqual(user._id, comment.user);               // true (ObjectId vs Populate
 areIdsEqual(user, "507f191e810c19729de860ea");       // true (Document vs string)
 areIdsEqual(user._id, otherUser._id);               // false
 areIdsEqual(null, user._id);                         // false
+
+areIdsEqual(user, User.findById(id));                // Type error: await the query first
 ```
 
 #### `findOrReturnInstance`
 
-Avoid redundant queries: returns the document if already hydrated, otherwise fetches it by ID. Accepts ObjectIds and string IDs:
+Avoid redundant queries: returns the document if already hydrated, otherwise fetches it by ID with `findById`, which casts the ID according to the schema. Accepts ObjectIds, string IDs and the type of the document's `_id`. `null` and `undefined` (e.g. a `PopulatedDoc` field that is not set) are treated as not found:
 
 ```ts
 import { findOrReturnInstance } from "mongoose-utility-kit";
@@ -184,7 +189,7 @@ const user = await findOrReturnInstance(
 
 #### `findOrReturnManyInstances`
 
-Batch version of `findOrReturnInstance`. Separates already-hydrated documents from IDs, performs a single `$in` query for the missing ones, and returns the combined result. Accepts ObjectIds and string IDs:
+Batch version of `findOrReturnInstance`. Separates already-hydrated documents from IDs, performs a single `$in` query for the missing ones, and returns the combined result. Accepts arrays (also readonly) of documents, ObjectIds, string IDs, `null` and `undefined`, such as a field of `PopulatedDoc` references:
 
 ```ts
 import { findOrReturnManyInstances } from "mongoose-utility-kit";
@@ -193,17 +198,25 @@ const inputs = [
   existingUserDocument,          // already hydrated — no query needed
   new Types.ObjectId("..."),     // ObjectId — will be fetched
   "507f191e810c19729de860ea",    // string ID — will be fetched
+  undefined,                     // skipped
 ];
 
 const users = await findOrReturnManyInstances(inputs, UserModel);
+
+// A field of references
+const projects = await findOrReturnManyInstances(customer.projects, ProjectModel);
 ```
 
 ### Mongoose Plugins
 
-These plugins add query helpers that transform results into `Map` or `Record` objects, keyed by `_id`.
+These plugins add query helpers that transform results into `Map` or `Record` objects, keyed by `_id` as a string.
 
-- **toMap()**: Returns a `Map<string, Document>`.
-- **toRecords()**: Returns a `Record<string, Document>` (plain object).
+- **toMap()**: Returns a `Map<string, T>`.
+- **toRecords()**: Returns a `Record<string, T>` (plain object).
+
+`T` is the type of the documents returned by the query the helper is called on: hydrated documents for `find()`, lean documents after `.lean()`, the type passed to `.lean<T[]>()`, projected documents when the projection is typed (Mongoose 9).
+
+The helpers work on `find()`, `findOne()` and `findById()` queries; with `findOne()` and `findById()` the result has one entry, or none if no document is found. On any other query (e.g. `findOneAndUpdate()`, whose transforms Mongoose applies before hydrating the document) the query rejects. It also rejects if a document has no `_id`, e.g. because the projection excludes it.
 
 #### Integration
 
@@ -221,7 +234,6 @@ These plugins add query helpers that transform results into `Map` or `Record` ob
     ```ts
     type MyModelHydratedDocument = HydratedDocument<IMyModel>;
 
-    // TVirtuals defaults to {}, so it can be omitted when not using virtuals
     type MyModelType = Model<
       IMyModel,
       ToMapQueryHelpers<IMyModel, MyModelHydratedDocument> &
@@ -242,11 +254,9 @@ These plugins add query helpers that transform results into `Map` or `Record` ob
     const MyModel = mongoose.model<IMyModel, MyModelType>("MyModel", schema);
     ```
 
-    With virtuals, pass the virtuals type as the third generic parameter:
+    The value type comes from the query, so models with virtuals need no extra parameter. The first and third generic parameters (`RawDocType`, `TVirtuals`) are no longer used: they are still accepted, so existing declarations such as `ToMapQueryHelpers<IMyModel, MyModelHydratedDocument, IMyModelVirtuals>` keep compiling.
 
-    ```ts
-    ToMapQueryHelpers<IMyModel, MyModelHydratedDocument, IMyModelVirtuals>
-    ```
+    If the model also passes the query helpers to `SchemaOptions` and `Schema`, `schema.plugin(toMap)` works the same way.
 
 #### Examples
 
@@ -261,13 +271,26 @@ const myRecords = await MyModel.find({}).toRecords();
 
 // Works with lean queries
 const leanMap = await MyModel.find({}).lean().toMap();
-// Map<string, IMyModel>
+// Map<string, lean document> (the element type of MyModel.find({}).lean())
 
 // Works with lean queries + virtuals
-const leanMap = await MyModel.find({})
+const leanVirtualsMap = await MyModel.find({})
   .lean<(IMyModel & IMyModelVirtuals)[]>({ virtuals: true })
   .toMap();
 // Map<string, IMyModel & IMyModelVirtuals>
+
+// Works with projections
+const namesMap = await MyModel.find({}, { name: 1 }).lean().toMap();
+// Mongoose 9: the values have only `_id` and `name`
+
+// Works with findOne() and findById()
+const oneMap = await MyModel.findById(id).toMap();
+// Map<string, MyModelHydratedDocument> with one entry, or empty
+
+// Batch loading by id, e.g. in a DataLoader
+const byId = await MyModel.find({ _id: { $in: ids } }).toMap();
+const docs = ids.map((id) => byId.get(id) ?? null);
+// (MyModelHydratedDocument | null)[]
 ```
 
 ## API Reference
@@ -275,17 +298,17 @@ const leanMap = await MyModel.find({})
 ### `isPopulated`
 
 ```ts
-function isPopulated<HydratedDocType extends Document>(
+function isPopulated<HydratedDocType extends Document<any>>(
   value: PopulatedDoc<HydratedDocType>
 ): value is HydratedDocType;
 ```
 
-**Returns:** `true` if the value is a populated document, `false` if it's an ObjectId, `null`, or `undefined`.
+**Returns:** `true` if the value is a populated document, `false` if it's a raw id (ObjectId, string, number, other BSON values), `null`, or `undefined`.
 
 ### `ensurePopulated`
 
 ```ts
-function ensurePopulated<HydratedDocType extends Document>(
+function ensurePopulated<HydratedDocType extends Document<any>>(
   value: PopulatedDoc<HydratedDocType>
 ): HydratedDocType;
 ```
@@ -296,13 +319,13 @@ function ensurePopulated<HydratedDocType extends Document>(
 ### `getPopulatedDocumentId`
 
 ```ts
-function getPopulatedDocumentId<HydratedDocType extends Document>(
+function getPopulatedDocumentId<HydratedDocType extends Document<any>>(
   populatedDocument: PopulatedDoc<HydratedDocType>
 ): string;
 ```
 
-**Handles:** Both populated documents and raw ObjectIds.
-**Throws:** `Error` if the value has no valid `_id`.
+**Handles:** Populated documents (hydrated or lean) and raw ids: ObjectIds, strings, numbers.
+**Throws:** `Error` if the value is `null`, `undefined` or has no `_id`.
 
 ### `toObjectId`
 
@@ -312,62 +335,86 @@ function toObjectId(
 ): Types.ObjectId;
 ```
 
-**Returns:** A `Types.ObjectId`.
-**Throws:** `Error` if a string value is not a valid 24-character hex ObjectId.
+**Returns:** A `Types.ObjectId`. An ObjectId created by another copy of `bson` is converted; a document's `_id` is converted as well.
+**Throws:** `Error` if a string value is not a valid 24-character hex ObjectId, or if the value is not an id (`null`, `undefined`, a number, a document without `_id`). It never generates a new ObjectId.
 
 ### `areIdsEqual`
 
 ```ts
 function areIdsEqual(
-  a: string | Types.ObjectId | Document | PopulatedDoc<any> | null | undefined,
-  b: string | Types.ObjectId | Document | PopulatedDoc<any> | null | undefined
+  a: string | number | Types.ObjectId | { _id?: unknown } | null | undefined,
+  b: string | number | Types.ObjectId | { _id?: unknown } | null | undefined
 ): boolean;
 ```
 
-**Returns:** `true` if both values resolve to the same ID string. Returns `false` if either value is `null` or `undefined`.
+**Returns:** `true` if both values resolve to the same ID string. Returns `false` if either ID cannot be determined: `null`, `undefined`, or a document without `_id`.
 
 ### `findOrReturnInstance`
 
 ```ts
-async function findOrReturnInstance<HydratedDocType extends Document>(
-  docOrId: HydratedDocType | Types.ObjectId | string,
+async function findOrReturnInstance<HydratedDocType extends Document<any>>(
+  docOrId: HydratedDocType | HydratedDocType['_id'] | Types.ObjectId | string | null | undefined,
   MongooseModel: Model<any, any, any, any, HydratedDocType>,
   err?: Error | (() => Error)
 ): Promise<HydratedDocType>;
 ```
 
-**Throws:** Default error or custom error if document not found.
+**Throws:** Default error or custom error if the document is not found or the ID is `null`/`undefined`; a `CastError` if the ID is not valid for the schema.
 
 ### `findOrReturnManyInstances`
 
 ```ts
-async function findOrReturnManyInstances<HydratedDocType extends Document>(
-  docOrIds: (HydratedDocType | Types.ObjectId | string)[],
+async function findOrReturnManyInstances<HydratedDocType extends Document<any>>(
+  docOrIds: ReadonlyArray<
+    HydratedDocType | HydratedDocType['_id'] | Types.ObjectId | string | null | undefined
+  >,
   MongooseModel: Model<any, any, any, any, HydratedDocType>
 ): Promise<HydratedDocType[]>;
 ```
 
-> **Note:** Non-existent IDs are silently omitted from the result (consistent with `find({ _id: { $in: [...] } })` behavior). String IDs are converted to ObjectIds internally.
+> **Note:** The provided instances come first, followed by the documents found. Non-existent IDs are silently omitted from the result (consistent with `find({ _id: { $in: [...] } })` behavior), `null` and `undefined` are skipped. IDs are cast by Mongoose according to the schema, so string IDs work with any `_id` type; an invalid ID rejects with a `CastError`.
 
 ### `ToMapQueryHelpers`
 
 ```ts
-interface ToMapQueryHelpers<RawDocType, HydratedDocType, TVirtuals = {}> { ... }
+interface ToMapQueryHelpers<RawDocType, HydratedDocType, TVirtuals = {}> {
+  // find(): hydrated, lean, lean<T[]>(), projected documents
+  toMap<TDoc extends object>(
+    this: QueryWithHelpers<TDoc[], HydratedDocType>
+  ): QueryWithHelpers<Map<string, TDoc>, HydratedDocType>;
+  // findOne() / findById()
+  toMap<TDoc extends { _id?: unknown }>(
+    this: QueryWithHelpers<TDoc | null, HydratedDocType>
+  ): QueryWithHelpers<Map<string, TDoc>, HydratedDocType>;
+}
 ```
+
+`RawDocType` and `TVirtuals` are no longer used and are kept for backward compatibility.
 
 ### `ToRecordsQueryHelpers`
 
 ```ts
-interface ToRecordsQueryHelpers<RawDocType, HydratedDocType, TVirtuals = {}> { ... }
+interface ToRecordsQueryHelpers<RawDocType, HydratedDocType, TVirtuals = {}> {
+  toRecords<TDoc extends object>(
+    this: QueryWithHelpers<TDoc[], HydratedDocType>
+  ): QueryWithHelpers<Record<string, TDoc>, HydratedDocType>;
+  toRecords<TDoc extends { _id?: unknown }>(
+    this: QueryWithHelpers<TDoc | null, HydratedDocType>
+  ): QueryWithHelpers<Record<string, TDoc>, HydratedDocType>;
+}
 ```
 
 ## Development
 
 ```sh
-yarn test
+yarn test       # runtime tests (Jest + mongodb-memory-server)
+yarn typecheck  # type checking, including the type tests in tests/types
+yarn ci         # build, attw, lint, typecheck, test
 ```
 
-Tests use `mongodb-memory-server` for in-memory MongoDB testing.
+Tests use `mongodb-memory-server` for in-memory MongoDB testing. The type tests in `tests/types/*.test-d.ts` use [`expect-type`](https://github.com/mmkal/expect-type) and are only checked by `tsc`.
+
+`yarn test` runs Jest with `--experimental-vm-modules`: the MongoDB driver used by Mongoose 9 loads `os` with a dynamic `import()`, which fails in Jest's default CommonJS environment and makes the connection fail with `Missing required sub-document 'driver' in the client metadata document`.
 
 ## Compatibility
 

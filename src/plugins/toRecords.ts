@@ -1,105 +1,73 @@
-import { HydratedDocument, QueryWithHelpers, Schema } from 'mongoose';
-import { ExtractRawDocType, ExtractVirtualsType } from '../types';
+import { Query, QueryWithHelpers, Schema } from 'mongoose';
+import { getDocumentEntries, getQueryOp } from './utils';
 
 /**
- * Interface for query helpers that support converting results to a record (object).
+ * Query helpers added by the `toRecords` plugin.
  *
- * @template T The type of the `HydratedDocument`.
+ * `toRecords()` resolves to a plain object keyed by each document's `_id` as a string. The values
+ * have the type of the elements of the query it is called on: hydrated documents for `find()`,
+ * lean documents for `find().lean()`, `T` for `find().lean<T[]>()`, projected documents when the
+ * projection is typed (Mongoose 9), the document for `findOne()` and `findById()`.
+ *
+ * @template RawDocType - No longer used: kept so that existing declarations keep compiling.
+ * @template HydratedDocType - The hydrated document type of the model.
+ * @template TVirtuals - No longer used: kept so that existing declarations keep compiling.
+ *
+ * @example
+ * ```ts
+ * type MyModelType = Model<
+ *   IMyModel,
+ *   ToRecordsQueryHelpers<IMyModel, MyModelHydratedDocument>,
+ *   {},
+ *   {},
+ *   MyModelHydratedDocument
+ * >;
+ *
+ * const docs = await MyModel.find().toRecords(); // Record<string, MyModelHydratedDocument>
+ * const leanDocs = await MyModel.find().lean().toRecords(); // Record<string, lean doc type>
+ * ```
  */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export interface ToRecordsQueryHelpers<RawDocType, HydratedDocType, TVirtuals = {}> {
   /**
-   * Query helper for transforming query results into a `Record<string, T>` object,
-   * including virtual properties.
+   * Converts the documents found by a `find()` query into a plain object keyed by their `_id` as
+   * a string, keeping the type of the documents (hydrated, lean, projected).
    *
-   * @template RawDocType - The type representing the raw document as returned by MongoDB.
-   * @template HydratedDocType - The type representing the hydrated Mongoose document.
-   * @template TVirtuals - The type representing virtual properties added to the raw document.
-   *
-   * @remarks
-   * - This overload is used when the query returns documents that include virtuals.
-   * - The result is a plain object (`Record<string, RawDocType & TVirtuals>`) where each key
-   *   corresponds to the document's `_id` (as a string), and the value includes both
-   *   raw fields and virtuals.
-   *
-   * @example
-   * ```ts
-   * const records = await Model.find().toRecords();
-   * // records is of type Record<string, RawDocType & TVirtuals>
-   * ```
+   * @throws {Error} When the query runs, if a document has no `_id` (e.g. the projection
+   * excludes it).
    */
-  toRecords(
-    this: QueryWithHelpers<(RawDocType & TVirtuals)[], HydratedDocType>
-  ): QueryWithHelpers<Record<string, RawDocType & TVirtuals>, HydratedDocType>;
+  toRecords<TDoc extends object>(
+    this: QueryWithHelpers<TDoc[], HydratedDocType>,
+  ): QueryWithHelpers<Record<string, TDoc>, HydratedDocType>;
   /**
-   * Query helpers for transforming query results into a record (object) keyed by document IDs.
+   * Converts the document found by a `findOne()` or `findById()` query into a plain object with
+   * one entry keyed by its `_id` as a string, or an empty object if no document is found.
    *
-   * @template RawDocType - The type representing the raw document as returned by MongoDB.
-   * @template HydratedDocType - The type representing the hydrated Mongoose document.
-   *
-   * Provides overloaded `toRecords` methods for use with Mongoose queries, allowing the result
-   * array to be converted into a record where each key is the document's `_id` (as a string)
-   * and the value is the corresponding document.
-   *
-   * @example
-   * // Usage in a Mongoose query:
-   * const records = await Model.find().toRecords();
-   * // records is of type Record<string, HydratedDocType>
+   * @throws {Error} When the query runs, if the document has no `_id` (e.g. the projection
+   * excludes it).
    */
-  toRecords(
-    this: QueryWithHelpers<HydratedDocType[], HydratedDocType>
-  ): QueryWithHelpers<Record<string, HydratedDocType>, HydratedDocType>;
-  /**
-   * Query helpers for transforming query results into a record (object) keyed by document IDs.
-   *
-   * @template RawDocType - The type representing the raw document as returned by MongoDB.
-   * @template HydratedDocType - The type representing the hydrated Mongoose document.
-   *
-   * Provides overloaded `toRecords` methods for use with Mongoose queries, allowing the result
-   * array to be converted into a record where each key is the document's `_id` (as a string)
-   * and the value is the corresponding document.
-   *
-   * @example
-   * // Usage in a Mongoose query:
-   * const records = await Model.find().toRecords();
-   * // records is of type Record<string, RawDocType>
-   */
-  toRecords(
-    this: QueryWithHelpers<RawDocType[], HydratedDocType>
-  ): QueryWithHelpers<Record<string, RawDocType>, HydratedDocType>;
+  toRecords<TDoc extends { _id?: unknown }>(
+    this: QueryWithHelpers<TDoc | null, HydratedDocType>,
+  ): QueryWithHelpers<Record<string, TDoc>, HydratedDocType>;
 }
 
 /**
- * Mongoose plugin to add the `toRecords` method to queries.
+ * Mongoose plugin that adds the `toRecords()` query helper.
  *
- * @template T The type of the `HydratedDocument`.
- * @param schema The Mongoose schema to extend.
+ * `toRecords()` is supported on `find()`, `findOne()` and `findById()` queries: on any other query
+ * it rejects when the query runs.
+ *
+ * @param schema - The schema of a model whose query helpers include `ToRecordsQueryHelpers`.
  */
-const toRecordsPlugin = <T extends HydratedDocument<any>>(
-  schema: Schema<
-    any,
-    any,
-    any,
-    ToRecordsQueryHelpers<ExtractRawDocType<T>,
-    T,
-    ExtractVirtualsType<T>>,
-    any,
-    any,
-    any
-  >,
-) => {
+const toRecordsPlugin = (
+  schema: Schema<any, any, any, ToRecordsQueryHelpers<any, any, any>, any, any, any>,
+): void => {
   // eslint-disable-next-line no-param-reassign
-  schema.query.toRecords = function toRecords(this) {
-    const result = this.transform((docs: any) => {
-      if (!docs) {
-        return {};
-      }
-      if (Array.isArray(docs)) {
-        return Object.fromEntries(docs.map((doc: any) => [doc._id.toString(), doc]));
-      }
-      return {
-        [docs._id.toString()]: docs,
-      };
-    });
+  schema.query.toRecords = function toRecords(this: Query<unknown, unknown>) {
+    const query = this;
+    const result = query.transform((docs): Record<string, any> => Object.fromEntries(
+      getDocumentEntries('toRecords', getQueryOp(query), docs),
+    ));
     return result;
   };
 };

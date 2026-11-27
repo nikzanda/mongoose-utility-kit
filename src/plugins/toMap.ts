@@ -1,95 +1,73 @@
-/* eslint-disable max-len */
-import { HydratedDocument, QueryWithHelpers, Schema } from 'mongoose';
-import { ExtractRawDocType, ExtractVirtualsType } from '../types';
+import { Query, QueryWithHelpers, Schema } from 'mongoose';
+import { getDocumentEntries, getQueryOp } from './utils';
 
 /**
- * Interface for query helpers that support converting results to a `Map`.
+ * Query helpers added by the `toMap` plugin.
  *
- * @template T The type of the `HydratedDocument`.
+ * `toMap()` resolves to a `Map` keyed by each document's `_id` as a string. The values have the
+ * type of the elements of the query it is called on: hydrated documents for `find()`, lean
+ * documents for `find().lean()`, `T` for `find().lean<T[]>()`, projected documents when the
+ * projection is typed (Mongoose 9), the document for `findOne()` and `findById()`.
+ *
+ * @template RawDocType - No longer used: kept so that existing declarations keep compiling.
+ * @template HydratedDocType - The hydrated document type of the model.
+ * @template TVirtuals - No longer used: kept so that existing declarations keep compiling.
+ *
+ * @example
+ * ```ts
+ * type MyModelType = Model<
+ *   IMyModel,
+ *   ToMapQueryHelpers<IMyModel, MyModelHydratedDocument>,
+ *   {},
+ *   {},
+ *   MyModelHydratedDocument
+ * >;
+ *
+ * const docs = await MyModel.find().toMap(); // Map<string, MyModelHydratedDocument>
+ * const leanDocs = await MyModel.find().lean().toMap(); // Map<string, lean document type>
+ * ```
  */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export interface ToMapQueryHelpers<RawDocType, HydratedDocType, TVirtuals = {}> {
   /**
-   * Query helper interface for converting query results into a `Map` keyed by string,
-   * including virtual properties.
+   * Converts the documents found by a `find()` query into a `Map` keyed by their `_id` as a
+   * string, keeping the type of the documents (hydrated, lean, projected).
    *
-   * @template RawDocType - The type representing the raw document as returned by MongoDB.
-   * @template HydratedDocType - The type representing the hydrated Mongoose document.
-   * @template TVirtuals - The type representing virtual properties added to the raw document.
-   *
-   * @remarks
-   * - This overload of `toMap` is used when the query returns documents that include virtuals.
-   * - The result is a `Map<string, RawDocType & TVirtuals>`, where the key is typically derived
-   *   from a document property such as `_id`.
-   *
-   * @example
-   * ```typescript
-   * const docsMap = await Model.find().toMap();
-   * // docsMap is a Map<string, RawDocType & TVirtuals>
-   * ```
+   * @throws {Error} When the query runs, if a document has no `_id` (e.g. the projection
+   * excludes it).
    */
-  toMap(
-    this: QueryWithHelpers<(RawDocType & TVirtuals)[], HydratedDocType>
-  ): QueryWithHelpers<Map<string, RawDocType & TVirtuals>, HydratedDocType>;
+  toMap<TDoc extends object>(
+    this: QueryWithHelpers<TDoc[], HydratedDocType>,
+  ): QueryWithHelpers<Map<string, TDoc>, HydratedDocType>;
   /**
-   * Query helper interface for converting query results into a `Map` keyed by string.
+   * Converts the document found by a `findOne()` or `findById()` query into a `Map` with one
+   * entry keyed by its `_id` as a string, or an empty `Map` if no document is found.
    *
-   * @template RawDocType - The type representing the raw document as returned by MongoDB.
-   * @template HydratedDocType - The type representing the hydrated Mongoose document.
-   *
-   * @remarks
-   * - The `toMap` method transforms an array of documents returned by a query into a `Map<string, T>`,
-   *   where the key is typically derived from a document property (e.g., `_id` as a string).
-   *
-   * @example
-   * ```typescript
-   * const docsMap = await Model.find().toMap();
-   * // docsMap is a Map<string, HydratedDocType>
-   * ```
+   * @throws {Error} When the query runs, if the document has no `_id` (e.g. the projection
+   * excludes it).
    */
-  toMap(
-    this: QueryWithHelpers<HydratedDocType[], HydratedDocType>
-  ): QueryWithHelpers<Map<string, HydratedDocType>, HydratedDocType>;
-  /**
-   * Query helper interface for converting query results into a `Map` keyed by string.
-   *
-   * @template RawDocType - The type representing the raw document as returned by MongoDB.
-   * @template HydratedDocType - The type representing the hydrated Mongoose document.
-   *
-   * @remarks
-   * - The `toMap` method transforms an array of documents returned by a query into a `Map<string, T>`,
-   *   where the key is typically derived from a document property (e.g., `_id` as a string).
-   *
-   * @example
-   * ```typescript
-   * const docsMap = await Model.find().toMap();
-   * // docsMap is a Map<string, RawDocType>
-   * ```
-   */
-  toMap(
-    this: QueryWithHelpers<RawDocType[], HydratedDocType>
-  ): QueryWithHelpers<Map<string, RawDocType>, HydratedDocType>;
+  toMap<TDoc extends { _id?: unknown }>(
+    this: QueryWithHelpers<TDoc | null, HydratedDocType>,
+  ): QueryWithHelpers<Map<string, TDoc>, HydratedDocType>;
 }
 
 /**
- * Mongoose plugin to add the `toMap` method to queries.
+ * Mongoose plugin that adds the `toMap()` query helper.
  *
- * @template T The type of the `HydratedDocument`.
- * @param schema The Mongoose schema to extend.
+ * `toMap()` is supported on `find()`, `findOne()` and `findById()` queries: on any other query it
+ * rejects when the query runs.
+ *
+ * @param schema - The schema of a model whose query helpers include `ToMapQueryHelpers`.
  */
-const toMapPlugin = <T extends HydratedDocument<any>>(
-  schema: Schema<any, any, any, ToMapQueryHelpers<ExtractRawDocType<T>, T, ExtractVirtualsType<T>>, any, any, any>,
-) => {
+const toMapPlugin = (
+  schema: Schema<any, any, any, ToMapQueryHelpers<any, any, any>, any, any, any>,
+): void => {
   // eslint-disable-next-line no-param-reassign
-  schema.query.toMap = function (this) {
-    const result = this.transform((docs: any) => {
-      if (!docs) {
-        return new Map();
-      }
-      if (Array.isArray(docs)) {
-        return new Map(docs.map((doc: any) => [doc._id.toString(), doc]));
-      }
-      return new Map([[docs._id.toString(), docs]]);
-    });
+  schema.query.toMap = function toMap(this: Query<unknown, unknown>) {
+    const query = this;
+    const result = query.transform((docs) => new Map<string, any>(
+      getDocumentEntries('toMap', getQueryOp(query), docs),
+    ));
     return result;
   };
 };
