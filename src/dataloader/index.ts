@@ -9,7 +9,12 @@ import DataLoader from 'dataloader';
 import { Document, PopulatedDoc, Types } from 'mongoose';
 import { getPopulatedDocumentId, isPopulated } from '../populated/functions';
 import { createIdKeyNormalizer, idToString } from '../populated/ids';
-import { AnyModel, HydratedDocOf, RawDocOf } from '../types';
+import {
+  AnyModel,
+  HydratedDocOf,
+  IdLike,
+  RawDocOf,
+} from '../types';
 
 /**
  * A key of the loaders: a raw id or value. ObjectIds are cached by their hex string, so
@@ -250,6 +255,50 @@ export const createManyByFieldLoader = <TModel extends AnyModel>(
 };
 
 /**
+ * Returns a reference that is already a hydrated document of the model, otherwise loads it with
+ * the loader: the resolver of a `PopulatedDoc` field when the result must be the model's
+ * hydrated document, e.g. a resolver whose return type is fixed by GraphQL codegen mappers.
+ *
+ * The value returned as it is passes `isPopulated(value, model)` (`instanceof`), so the result is
+ * the model's hydrated document (`HydratedDocOf<TModel>`) or what the loader resolves to, whatever
+ * the type of the reference's populated member, e.g. `Document<Types.ObjectId> & IProject`. A
+ * lean document is not an instance of the model: it is loaded again by its id.
+ *
+ * @template TModel - The type of the model.
+ * @template TValue - The value the loader resolves to.
+ * @param value - The reference: a populated document, a lean document or a raw id.
+ * @param loader - The loader of the referenced model, e.g. from `createByIdLoader()`.
+ * @param model - The referenced model: only its hydrated documents count as populated.
+ * @returns The populated document, or what the loader resolves to for its id.
+ * @throws {Error} (rejects) If the value is `null`, `undefined` or not an id.
+ *
+ * @example
+ * ```ts
+ * interface IActivity {
+ *   _id: Types.ObjectId;
+ *   project?: PopulatedDoc<Document<Types.ObjectId> & IProject>;
+ * }
+ *
+ * const resolvers = {
+ *   Activity: {
+ *     // ProjectDocument | null: a populated project is returned only if it is a Project document
+ *     project: (
+ *       activity: ActivityDocument,
+ *       args: unknown,
+ *       { loaders }: Context,
+ *     ): Promise<ProjectDocument | null> => (
+ *       activity.project ? loadPopulated(activity.project, loaders.project, Project) : null
+ *     ),
+ *   },
+ * };
+ * ```
+ */
+export function loadPopulated<TModel extends AnyModel, TValue>(
+  value: IdLike,
+  loader: { load: (key: string) => PromiseLike<TValue> },
+  model: TModel,
+): Promise<HydratedDocOf<TModel> | TValue>;
+/**
  * Loads a raw id (string, number, ObjectId) with the loader: `loadPopulated()` for a value that
  * is never populated, which resolves to what the loader resolves to.
  *
@@ -273,7 +322,8 @@ export function loadPopulated<TValue>(
  * @param value - The reference: a populated document or a raw id.
  * @param loader - The loader of the referenced model, e.g. from `createByIdLoader()`.
  * @param model - The referenced model: when given, only its hydrated documents count as
- * populated (see `isPopulated()`), so a lean document is loaded again.
+ * populated (see `isPopulated()`), so a lean document is loaded again. A model of a known type
+ * selects the overload whose result is the model's hydrated document.
  * @returns The populated document, or what the loader resolves to for its id.
  * @throws {Error} (rejects) If the value is `null`, `undefined` or not an id.
  *

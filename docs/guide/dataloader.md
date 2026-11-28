@@ -58,4 +58,12 @@ Keys can be `ObjectId`s, strings or numbers. An `ObjectId` and its hex string ar
 
 <<< @/snippets/dataloader.ts#load-populated
 
-Pass the model as the third argument if only its hydrated documents should count as populated: a lean document is then loaded again. For `null` and `undefined`, `loadPopulated()` rejects, so use it on required references or check them first.
+Without the model, the result has the type of the populated member of the reference, or of what the loader resolves to. For `null` and `undefined`, `loadPopulated()` rejects, so use it on required references or check them first.
+
+### With the model
+
+Pass the model as the third argument if only its hydrated documents should count as populated: a lean document is then loaded again by its id. The result is then the model's hydrated document (`HydratedDocOf<typeof Model>`), or what the loader resolves to, whatever the type of the reference:
+
+<<< @/snippets/dataloader.ts#load-populated-model
+
+Without `Project`, the result would be `(Document<Types.ObjectId> & IProject) | ProjectDocument`: the populated member of the reference has no `__v` and none of the model's virtuals, so it is not a `ProjectDocument`. Pass the model when the return type is fixed elsewhere, as with the mappers of GraphQL Code Generator.

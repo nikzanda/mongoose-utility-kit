@@ -1,4 +1,9 @@
-import { Types } from 'mongoose';
+import {
+  Document,
+  HydratedDocument,
+  PopulatedDoc,
+  Types,
+} from 'mongoose';
 import {
   createByFieldLoader,
   createByIdLoader,
@@ -8,7 +13,9 @@ import {
 import {
   CommentDocument,
   Customer,
+  IProject,
   Project,
+  ProjectDocument,
   User,
 } from './models';
 
@@ -53,3 +60,22 @@ const resolvers = {
   },
 };
 // #endregion load-populated
+
+// #region load-populated-model
+interface IActivity {
+  _id: Types.ObjectId;
+  // A reference typed with the raw fields: not the hydrated document of Project
+  project: PopulatedDoc<Document<Types.ObjectId> & IProject>;
+}
+
+type ActivityDocument = HydratedDocument<IActivity>;
+
+const activityResolvers = {
+  Activity: {
+    // ProjectDocument: activity.project if it is a Project document, otherwise loaded by id
+    project: (activity: ActivityDocument): Promise<ProjectDocument> => (
+      loadPopulated(activity.project, loaders.project, Project)
+    ),
+  },
+};
+// #endregion load-populated-model

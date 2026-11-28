@@ -190,14 +190,47 @@ describe('loadPopulated', () => {
     expect(result?.id).toBe(user.id);
   });
 
-  it('should load a lean populated document again when the model is given', async () => {
+  it('should return a hydrated populated document as is when the model is given', async () => {
+    const comment = await Comment
+      .findOne()
+      .populate('user')
+      .orFail();
+    const find = jest.spyOn(User, 'find');
+    try {
+      const loader = createByIdLoader(User);
+      const load = jest.spyOn(loader, 'load');
+      await expect(loadPopulated(comment.user, loader, User)).resolves.toBe(comment.user);
+      expect(load).not.toHaveBeenCalled();
+      expect(find).not.toHaveBeenCalled();
+    }
+    finally {
+      find.mockRestore();
+    }
+  });
+
+  it('should load a lean populated document again by id when the model is given', async () => {
     const comment = await Comment
       .findOne()
       .populate('user')
       .lean()
       .orFail();
+    const loader = createByIdLoader(User);
+    const load = jest.spyOn(loader, 'load');
+    const result = await loadPopulated(comment.user, loader, User);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith(user.id);
+    expect(result).toBeInstanceOf(User);
+    expect(result).not.toBe(comment.user);
+    expect(result?.id).toBe(user.id);
+  });
+
+  it('should load a reference that is not populated when the model is given', async () => {
+    const comment = await Comment
+      .findOne()
+      .orFail();
     const result = await loadPopulated(comment.user, createByIdLoader(User), User);
     expect(result).toBeInstanceOf(User);
+    expect(result?.id).toBe(user.id);
   });
 
   it('should reject for a missing reference', async () => {
