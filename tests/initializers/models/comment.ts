@@ -8,6 +8,7 @@ import {
   PopulatedDoc,
   model,
 } from 'mongoose';
+import { toMap, ToMapQueryHelpers } from '../../../src';
 import { UserHydratedDocument } from './user';
 
 export interface IComment {
@@ -31,7 +32,7 @@ export type CommentHydratedDocument = HydratedDocument<
 
 export type CommentModelType = Model<
   IComment,
-  {},
+  ToMapQueryHelpers<IComment, CommentHydratedDocument>,
   ICommentDocumentOverrides,
   ICommentVirtuals,
   CommentHydratedDocument
@@ -55,6 +56,8 @@ const commentSchema = new Schema<IComment, CommentModelType>({
 }, options);
 
 commentSchema.index({ user: 1 });
+
+commentSchema.plugin(toMap);
 
 const Comment = model<IComment, CommentModelType>('Comment', commentSchema);
 

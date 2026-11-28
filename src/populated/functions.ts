@@ -4,18 +4,13 @@ import {
   PopulatedDoc,
   Types,
 } from 'mongoose';
+import { AnyModel, HydratedDocOf, IdLike } from '../types';
 import {
   convertToObjectId,
   idToString,
   isObjectId,
   isRawId,
 } from './ids';
-
-/**
- * A value that identifies a document: a raw id (ObjectId, string, number), a document or any
- * object with an `_id` (hydrated, lean, populated), `null` or `undefined`.
- */
-type IdLike = string | number | Types.ObjectId | { _id?: unknown } | null | undefined;
 
 /**
  * Normalizes an id before passing it to Mongoose: an ObjectId created by another copy of `bson`
@@ -29,6 +24,19 @@ const normalizeId = (value: unknown): unknown => (
 );
 
 /**
+ * Option of the functions that read the id of a reference, for optional references.
+ *
+ * @category Ids
+ */
+export interface OptionalReferenceOptions {
+  /**
+   * `true`: `null` and `undefined` (an optional reference that is not set) give `undefined`
+   * instead of an error. Values that are not ids still throw.
+   */
+  optional: true;
+}
+
+/**
  * Extracts the ID from a field that may or may not be populated.
  *
  * If the value is a raw id (an `ObjectId`, also of another copy of `bson`, a string, a number), it
@@ -40,16 +48,44 @@ const normalizeId = (value: unknown): unknown => (
  * - The populated document or raw id from which to extract the ID.
  * @returns {string} The ID of the document as a string.
  * @throws {Error} - Throws an error if the value is `null`, `undefined` or has no `_id`.
+ *
+ * @category Ids
  */
-export const getPopulatedDocumentId = <HydratedDocType extends Document<any>>(
+export function getPopulatedDocumentId<HydratedDocType extends Document<any>>(
   populatedDocument: PopulatedDoc<HydratedDocType>,
-): string => {
+): string;
+/**
+ * Extracts the ID from an optional reference, populated or not: `undefined` if it is not set.
+ *
+ * @template HydratedDocType - The type of the populated document, extending `Document`.
+ * @param populatedDocument - The reference: a populated document, a raw id, `null` or `undefined`.
+ * @param options - `{ optional: true }`.
+ * @returns The ID as a string, or `undefined` for `null` and `undefined`.
+ * @throws {Error} If the value is neither an ID nor a document with an `_id`.
+ *
+ * @example
+ * ```ts
+ * // string | undefined
+ * const managerId = getPopulatedDocumentId(user.manager, { optional: true });
+ * ```
+ */
+export function getPopulatedDocumentId<HydratedDocType extends Document<any>>(
+  populatedDocument: PopulatedDoc<HydratedDocType> | null,
+  options: OptionalReferenceOptions,
+): string | undefined;
+export function getPopulatedDocumentId(
+  populatedDocument: unknown,
+  options?: OptionalReferenceOptions,
+): string | undefined {
+  if (populatedDocument == null && options?.optional) {
+    return undefined;
+  }
   const result = idToString(populatedDocument);
   if (result === undefined) {
     throw new Error(`Expected a populated document or ObjectId, got: ${typeof populatedDocument}`);
   }
   return result;
-};
+}
 
 /**
  * Finds a Mongoose document by its ID or returns the provided instance.
@@ -70,6 +106,8 @@ export const getPopulatedDocumentId = <HydratedDocType extends Document<any>>(
  * @returns {Promise<HydratedDocType>} A promise that resolves to the hydrated document instance.
  * @throws {Error} - Throws an error if the document is not found and no custom error is provided,
  * a `CastError` if the ID is not valid for the schema.
+ *
+ * @category Finding documents
  */
 export const findOrReturnInstance = async <HydratedDocType extends Document<any>>(
   docOrId: HydratedDocType | HydratedDocType['_id'] | Types.ObjectId | string | null | undefined,
@@ -102,6 +140,8 @@ export const findOrReturnInstance = async <HydratedDocType extends Document<any>
  * @returns {Promise<HydratedDocType[]>}
  * A promise that resolves to an array of hydrated document instances.
  * @throws {Error} - A `CastError` if an ID is not valid for the schema.
+ *
+ * @category Finding documents
  */
 export const findOrReturnManyInstances = async <HydratedDocType extends Document<any>>(
   docOrIds: ReadonlyArray<
@@ -140,18 +180,43 @@ export const findOrReturnManyInstances = async <HydratedDocType extends Document
  * This is useful for narrowing the type of a `PopulatedDoc<HydratedDocType>`
  * field after conditionally populating a query.
  *
+ * Without a model, any object with an `_id` or an `id` counts as populated, including a lean
+ * document. With a model, the value must be one of its hydrated documents (`instanceof`, which
+ * also accepts the documents of its discriminators).
+ *
  * @template HydratedDocType - The type of the populated document, extending `Document`.
  * @param {PopulatedDoc<HydratedDocType>} value
  * - The value to check, which may be either a populated document or a raw ID (an ObjectId, also of
  * another copy of `bson`, a string, a number).
  * @returns {value is HydratedDocType} `true` if the value is a populated document.
+ *
+ * @category Populated references
  */
-export const isPopulated = <HydratedDocType extends Document<any>>(
+export function isPopulated<HydratedDocType extends Document<any>>(
   value: PopulatedDoc<HydratedDocType>,
-): value is HydratedDocType => value != null
-  && typeof value === 'object'
-  && !isRawId(value)
-  && ('_id' in value || 'id' in value);
+): value is HydratedDocType;
+/**
+ * Type guard that checks if a value is a hydrated document of the given model, e.g. a populated
+ * reference: lean documents and raw IDs are not.
+ *
+ * @template TModel - The type of the model.
+ * @param value - The value to check, e.g. a `PopulatedDoc` field.
+ * @param model - The model whose documents are expected.
+ * @returns `true` if the value is a document of the model (`instanceof`).
+ */
+export function isPopulated<TModel extends AnyModel>(
+  value: unknown,
+  model: TModel,
+): value is HydratedDocOf<TModel>;
+export function isPopulated(value: unknown, model?: AnyModel): boolean {
+  if (model !== undefined) {
+    return value instanceof model;
+  }
+  return value != null
+    && typeof value === 'object'
+    && !isRawId(value)
+    && ('_id' in value || 'id' in value);
+}
 
 /**
  * Converts a string, ObjectId, or Document to a `Types.ObjectId`.
@@ -165,6 +230,8 @@ export const isPopulated = <HydratedDocType extends Document<any>>(
  * @throws {Error} If the string is not a valid 24-character hex string, or if the value is
  * `null`, `undefined`, a document without `_id` or anything else that is not an ID: a new
  * ObjectId is never generated.
+ *
+ * @category Ids
  */
 export const toObjectId = (
   value: string | Types.ObjectId | Document,
@@ -180,6 +247,8 @@ export const toObjectId = (
  * @param a - The first value to compare.
  * @param b - The second value to compare.
  * @returns {boolean} `true` if both values resolve to the same ID string.
+ *
+ * @category Ids
  */
 export const areIdsEqual = (a: IdLike, b: IdLike): boolean => {
   const idA = idToString(a);
@@ -199,12 +268,33 @@ export const areIdsEqual = (a: IdLike, b: IdLike): boolean => {
  * - The value to check, which may be either a populated document or a raw ID.
  * @returns {HydratedDocType} The populated document.
  * @throws {Error} If the value is not a populated document.
+ *
+ * @category Populated references
  */
-export const ensurePopulated = <HydratedDocType extends Document<any>>(
+export function ensurePopulated<HydratedDocType extends Document<any>>(
   value: PopulatedDoc<HydratedDocType>,
-): HydratedDocType => {
-  if (isPopulated(value)) {
+): HydratedDocType;
+/**
+ * Asserts that a value is a hydrated document of the given model, e.g. a populated reference:
+ * lean documents and raw IDs are not.
+ *
+ * @template TModel - The type of the model.
+ * @param value - The value to check, e.g. a `PopulatedDoc` field.
+ * @param model - The model whose documents are expected.
+ * @returns The value, with its type narrowed to the model's hydrated document.
+ * @throws {Error} If the value is not a document of the model.
+ */
+export function ensurePopulated<TModel extends AnyModel>(
+  value: unknown,
+  model: TModel,
+): HydratedDocOf<TModel>;
+export function ensurePopulated(value: unknown, model?: AnyModel): unknown {
+  const populated = model === undefined
+    ? isPopulated(value as PopulatedDoc<Document>)
+    : isPopulated(value, model);
+  if (populated) {
     return value;
   }
-  throw new Error(`Expected a populated document, got: ${typeof value}`);
-};
+  const expected = model === undefined ? 'a populated document' : `a ${model.modelName} document`;
+  throw new Error(`Expected ${expected}, got: ${typeof value}`);
+}

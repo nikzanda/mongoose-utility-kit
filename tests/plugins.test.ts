@@ -3,11 +3,13 @@ import Customer, {
   ICustomer,
   ICustomerVirtuals,
 } from './initializers/models/customer';
+import Comment from './initializers/models/comment';
 import Tag from './initializers/models/tag';
 import User, { IUser, IUserVirtuals, UserHydratedDocument } from './initializers/models/user';
 
 let user: UserHydratedDocument;
 let customer: CustomerInstance;
+let customer2: CustomerInstance;
 
 beforeAll(async () => {
   user = await User.create({
@@ -32,6 +34,16 @@ beforeAll(async () => {
   customer = await Customer.create({
     name: 'ACME',
     tags: ['tag-a'],
+  });
+
+  customer2 = await Customer.create({
+    name: 'Beta',
+    tags: ['tag-a', 'tag-b'],
+  });
+
+  await Comment.create({
+    user,
+    text: 'post comment',
   });
 });
 
@@ -222,5 +234,117 @@ describe('toRecords', () => {
   it('should reject on queries other than find(), findOne() and findById()', async () => {
     await expect(User.findOneAndDelete({ email: 'non-existent@email.com' }).toRecords())
       .rejects.toThrow('toRecords() supports only find(), findOne() and findById() queries, got findOneAndDelete()');
+  });
+});
+
+describe('toMap with a key', () => {
+  it('should key the documents by a path', async () => {
+    const users = await User
+      .find()
+      .toMap('email');
+    expect(users.get(user.email)).toBeInstanceOf(User);
+  });
+
+  it('should key the documents by a function', async () => {
+    const users = await User
+      .find()
+      .lean()
+      .toMap((doc) => `${doc.name} ${doc.surname}`);
+    expect(users.get('Nicolò Zandarin')!._id.toString()).toBe(user.id);
+  });
+
+  it('should key the documents by a reference, populated or not', async () => {
+    const comments = await Comment
+      .find()
+      .toMap('user');
+    expect([...comments.keys()]).toEqual([user.id]);
+
+    const populated = await Comment
+      .find()
+      .populate('user')
+      .toMap('user');
+    expect([...populated.keys()]).toEqual([user.id]);
+  });
+
+  it('should leave out the documents whose key is null or undefined', async () => {
+    const users = await User
+      .find()
+      .toMap(() => undefined);
+    expect(users.size).toBe(0);
+  });
+
+  it('should keep the last document of a duplicate key', async () => {
+    const tags = await Tag
+      .find()
+      .sort({ _id: 1 })
+      .toMap(() => 'same');
+    expect(tags.size).toBe(1);
+    expect(tags.get('same')!._id).toBe('tag-b');
+  });
+
+  it('should key the result of findOne()', async () => {
+    const users = await User
+      .findOne({ email: user.email })
+      .toMap('email');
+    expect([...users.keys()]).toEqual([user.email]);
+  });
+
+  it('should throw for a key that is neither a path nor a function', () => {
+    expect(() => User.find().toMap(42 as any)).toThrow(TypeError);
+  });
+});
+
+describe('toRecords with a key', () => {
+  it('should key the documents by a path', async () => {
+    const users = await User
+      .find()
+      .toRecords('email');
+    expect(users[user.email]).toBeInstanceOf(User);
+  });
+});
+
+describe('toGroupedMap', () => {
+  it('should group the documents by an array of references', async () => {
+    const customers = await Customer
+      .find()
+      .sort({ name: 1 })
+      .toGroupedMap('tags');
+    expect(customers.get('tag-a')!.map((doc) => doc.id)).toEqual([customer.id, customer2.id]);
+    expect(customers.get('tag-b')!.map((doc) => doc.id)).toEqual([customer2.id]);
+    expect(customers.get('tag-a')![0]).toBeInstanceOf(Customer);
+  });
+
+  it('should create the requested groups in advance, in their order', async () => {
+    const customers = await Customer
+      .find({ tags: { $in: ['tag-b', 'tag-c'] } })
+      .toGroupedMap('tags', { keys: ['tag-c', 'tag-b'] });
+    expect([...customers.keys()]).toEqual(['tag-c', 'tag-b', 'tag-a']);
+    expect(customers.get('tag-c')).toEqual([]);
+  });
+
+  it('should group by a function, once per key, leaving out null keys', async () => {
+    const tags = await Tag
+      .find()
+      .lean()
+      .toGroupedMap((doc) => (doc._id === 'tag-a' ? ['x', 'x', null] : null));
+    expect([...tags.keys()]).toEqual(['x']);
+    expect(tags.get('x')!.map((doc) => doc._id)).toEqual(['tag-a']);
+  });
+
+  it('should group by a reference, populated or not', async () => {
+    const comments = await Comment
+      .find()
+      .populate('user')
+      .toGroupedMap('user');
+    expect([...comments.keys()]).toEqual([user.id]);
+  });
+
+  it('should throw without a key', () => {
+    expect(() => (Customer.find() as any).toGroupedMap()).toThrow(TypeError);
+  });
+
+  it('should reject on queries other than find(), findOne() and findById()', async () => {
+    await expect((Customer.findOneAndDelete({ name: 'none' }) as any).toGroupedMap('tags'))
+      .rejects.toThrow('toGroupedMap() supports only find(), findOne() and findById() queries, got findOneAndDelete()');
   });
 });

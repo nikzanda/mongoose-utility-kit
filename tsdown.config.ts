@@ -1,7 +1,11 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  entry: {
+    index: 'src/index.ts',
+    // Separate entry point: `dataloader` is an optional peer dependency
+    dataloader: 'src/dataloader/index.ts',
+  },
   format: ['esm', 'cjs'],
   platform: 'node',
   // Keep the file names of the package "exports": index.js and index.d.ts (ESM),

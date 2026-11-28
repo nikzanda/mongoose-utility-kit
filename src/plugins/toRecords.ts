@@ -1,5 +1,6 @@
 import { Query, QueryWithHelpers, Schema } from 'mongoose';
-import { getDocumentEntries, getQueryOp } from './utils';
+import { DocumentKey } from './keys';
+import { assertKey, getDocumentEntries, getQueryOp } from './utils';
 
 /**
  * Query helpers added by the `toRecords` plugin.
@@ -26,28 +27,37 @@ import { getDocumentEntries, getQueryOp } from './utils';
  * const docs = await MyModel.find().toRecords(); // Record<string, MyModelHydratedDocument>
  * const leanDocs = await MyModel.find().lean().toRecords(); // Record<string, lean doc type>
  * ```
+ *
+ * @category Query plugins
  */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export interface ToRecordsQueryHelpers<RawDocType, HydratedDocType, TVirtuals = {}> {
   /**
    * Converts the documents found by a `find()` query into a plain object keyed by their `_id` as
-   * a string, keeping the type of the documents (hydrated, lean, projected).
+   * a string, or by `key`, keeping the type of the documents (hydrated, lean, projected).
    *
-   * @throws {Error} When the query runs, if a document has no `_id` (e.g. the projection
-   * excludes it).
+   * @param key - How to key the documents instead of their `_id`: a top-level path whose value is
+   * an id or a reference, or a function. Documents whose key is `null` or `undefined` are left
+   * out; if several documents have the same key, the last one wins.
+   * @throws {Error} When the query runs, without `key`, if a document has no `_id` (e.g. the
+   * projection excludes it).
    */
   toRecords<TDoc extends object>(
     this: QueryWithHelpers<TDoc[], HydratedDocType>,
+    key?: DocumentKey<TDoc>,
   ): QueryWithHelpers<Record<string, TDoc>, HydratedDocType>;
   /**
    * Converts the document found by a `findOne()` or `findById()` query into a plain object with
-   * one entry keyed by its `_id` as a string, or an empty object if no document is found.
+   * one entry keyed by its `_id` as a string (or by `key`), or an empty object if no document is
+   * found.
    *
-   * @throws {Error} When the query runs, if the document has no `_id` (e.g. the projection
-   * excludes it).
+   * @param key - How to key the document instead of its `_id` (see the `find()` overload).
+   * @throws {Error} When the query runs, without `key`, if the document has no `_id` (e.g. the
+   * projection excludes it).
    */
   toRecords<TDoc extends { _id?: unknown }>(
     this: QueryWithHelpers<TDoc | null, HydratedDocType>,
+    key?: DocumentKey<TDoc>,
   ): QueryWithHelpers<Record<string, TDoc>, HydratedDocType>;
 }
 
@@ -58,15 +68,21 @@ export interface ToRecordsQueryHelpers<RawDocType, HydratedDocType, TVirtuals = 
  * it rejects when the query runs.
  *
  * @param schema - The schema of a model whose query helpers include `ToRecordsQueryHelpers`.
+ *
+ * @category Query plugins
  */
 const toRecordsPlugin = (
   schema: Schema<any, any, any, ToRecordsQueryHelpers<any, any, any>, any, any, any>,
 ): void => {
   // eslint-disable-next-line no-param-reassign
-  schema.query.toRecords = function toRecords(this: Query<unknown, unknown>) {
+  schema.query.toRecords = function toRecords(
+    this: Query<unknown, unknown>,
+    key?: DocumentKey<any>,
+  ) {
+    assertKey('toRecords', key, false);
     const query = this;
     const result = query.transform((docs): Record<string, any> => Object.fromEntries(
-      getDocumentEntries('toRecords', getQueryOp(query), docs),
+      getDocumentEntries<any>('toRecords', getQueryOp(query), docs, key),
     ));
     return result;
   };

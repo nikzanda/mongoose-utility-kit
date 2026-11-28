@@ -118,3 +118,42 @@ export const toRecordsTypes = async (ids: string[]) => {
   // @ts-expect-error deleteOne() returns a delete result
   Customer.deleteOne().toRecords();
 };
+
+export const keyTypes = async (ids: string[]) => {
+  // toMap/toRecords with a key keep the document type
+  expectTypeOf(await User.find().toMap('email')).toEqualTypeOf<Map<string, UserHydratedDocument>>();
+  expectTypeOf(await User.find().toRecords('email'))
+    .toEqualTypeOf<Record<string, UserHydratedDocument>>();
+  const leanUsers = User.find().lean();
+  expectTypeOf(await leanUsers.toMap((doc) => doc.email))
+    .toEqualTypeOf<Map<string, ElementOf<Awaited<typeof leanUsers>>>>();
+  expectTypeOf(await Customer.findById(ids[0]).toMap('name'))
+    .toEqualTypeOf<Map<string, CustomerInstance>>();
+
+  // The key function receives the document type
+  User.find().toMap((doc) => {
+    expectTypeOf(doc).toEqualTypeOf<UserHydratedDocument>();
+    return doc._id;
+  });
+
+  // Grouping: a path whose value is an array of references
+  expectTypeOf(await Customer.find().toGroupedMap('tags', { keys: ids }))
+    .toEqualTypeOf<Map<string, CustomerInstance[]>>();
+  const leanCustomers = Customer.find().lean();
+  expectTypeOf(await leanCustomers.toGroupedMap((doc) => doc.tags))
+    .toEqualTypeOf<Map<string, ElementOf<Awaited<typeof leanCustomers>>[]>>();
+
+  // @ts-expect-error a Date is not a key
+  User.find().toMap('createdAt');
+  // @ts-expect-error a subdocument without _id is not a key (hydrated subdocuments always have _id
+  // in Mongoose's types, even with `_id: false`: at runtime their documents are left out)
+  User.find().lean().toMap('address');
+  // @ts-expect-error an array is a key only for toGroupedMap()
+  Customer.find().toMap('tags');
+  // @ts-expect-error not a path of the documents
+  User.find().toMap('nope');
+  // @ts-expect-error toGroupedMap() needs a key
+  Customer.find().toGroupedMap();
+  // @ts-expect-error toGroupedMap() groups the results of find()
+  Customer.findOne().toGroupedMap('tags');
+};

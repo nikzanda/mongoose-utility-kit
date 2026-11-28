@@ -61,6 +61,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['**/*.ts'],
+    rules: {
+      // Reports TypeScript overloads as redeclarations: TypeScript itself reports real ones
+      'no-redeclare': 'off',
+    },
+  },
+  {
     // ES modules run by Node.js as they are (e.g. this file): relative imports need the extension
     files: ['**/*.{js,mjs}'],
     rules: {

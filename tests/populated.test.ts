@@ -1,12 +1,20 @@
 import { Error as MongooseError, Types } from 'mongoose';
 import {
   areIdsEqual,
+  DocumentsNotFoundError,
   ensurePopulated,
+  findByIds,
+  findItemById,
   findOrReturnInstance,
   findOrReturnManyInstances,
   getPopulatedDocumentId,
+  getPopulatedObjectId,
+  includesId,
   isPopulated,
+  parseObjectId,
+  toIdSet,
   toObjectId,
+  toObjectIds,
 } from '../src';
 import User, { UserHydratedDocument } from './initializers/models/user';
 import Comment, { IComment } from './initializers/models/comment';
@@ -509,5 +517,276 @@ describe('ensurePopulated', () => {
   it('should throw when given an ObjectId created by another copy of bson', () => {
     const foreign = new ForeignObjectId(new Types.ObjectId().toHexString());
     expect(() => ensurePopulated(foreign as any)).toThrow('Expected a populated document, got: object');
+  });
+});
+
+describe('isPopulated with a model', () => {
+  it('should return true for a populated hydrated document of the model', async () => {
+    const comment = await Comment
+      .findOne()
+      .populate('user')
+      .orFail();
+    expect(isPopulated(comment.user, User)).toBe(true);
+  });
+
+  it('should return false for a lean populated document, unlike without the model', async () => {
+    const comment = await Comment
+      .findOne()
+      .populate('user')
+      .lean()
+      .orFail();
+    expect(isPopulated(comment.user)).toBe(true);
+    expect(isPopulated(comment.user, User)).toBe(false);
+  });
+
+  it('should return false for an ObjectId, null, undefined and documents of other models', async () => {
+    const comment = await Comment
+      .findOne()
+      .orFail();
+    expect(isPopulated(comment.user, User)).toBe(false);
+    expect(isPopulated(null, User)).toBe(false);
+    expect(isPopulated(undefined, User)).toBe(false);
+    expect(isPopulated(customer, User)).toBe(false);
+  });
+});
+
+describe('ensurePopulated with a model', () => {
+  it('should return the populated document of the model', async () => {
+    const comment = await Comment
+      .findOne()
+      .populate('user')
+      .orFail();
+    expect(ensurePopulated(comment.user, User).name).toBe(user.name);
+  });
+
+  it('should throw with the model name for a lean document', async () => {
+    const comment = await Comment
+      .findOne()
+      .populate('user')
+      .lean()
+      .orFail();
+    expect(() => ensurePopulated(comment.user, User)).toThrow('Expected a User document, got: object');
+  });
+});
+
+describe('findByIds', () => {
+  it('should return the documents in the order of the ids, without duplicates', async () => {
+    const result = await findByIds(User, [user2.id, user._id, user2._id]);
+    expect(result.map((u) => u.id)).toEqual([user2.id, user.id]);
+    expect(result[0]).toBeInstanceOf(User);
+  });
+
+  it('should skip null and undefined and not query without ids', async () => {
+    const find = jest.spyOn(User, 'find');
+    try {
+      await expect(findByIds(User, [])).resolves.toEqual([]);
+      await expect(findByIds(User, [null, undefined])).resolves.toEqual([]);
+      expect(find).not.toHaveBeenCalled();
+    }
+    finally {
+      find.mockRestore();
+    }
+  });
+
+  it('should accept references and documents', async () => {
+    const comment = await Comment
+      .findOne()
+      .orFail();
+    const result = await findByIds(User, new Set([comment.user, user2]));
+    expect(result.map((u) => u.id)).toEqual([user.id, user2.id]);
+  });
+
+  it('should reject with DocumentsNotFoundError when some documents are missing', async () => {
+    const missingId = new Types.ObjectId().toHexString();
+    const error = await findByIds(User, [user.id, missingId]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DocumentsNotFoundError);
+    expect(error).toBeInstanceOf(MongooseError.DocumentNotFoundError);
+    expect(error).toMatchObject({
+      name: 'DocumentNotFoundError',
+      modelName: 'User',
+      missingIds: [missingId],
+    });
+  });
+
+  it('should reject with the error of onMissing', async () => {
+    const missingId = new Types.ObjectId().toHexString();
+    await expect(findByIds(User, [missingId], {
+      onMissing: (ids) => new Error(`Missing users: ${ids.join(', ')}`),
+    })).rejects.toThrow(`Missing users: ${missingId}`);
+  });
+
+  it('should ignore missing documents with onMissing: ignore', async () => {
+    const result = await findByIds(User, [new Types.ObjectId(), user.id], { onMissing: 'ignore' });
+    expect(result.map((u) => u.id)).toEqual([user.id]);
+  });
+
+  it('should run a given find() query, whose filter makes documents missing', async () => {
+    const query = User.find({ email: user.email }, { name: 1 }).lean();
+    const result = await findByIds(query, [user2.id, user.id], { onMissing: 'ignore' });
+    expect(result).toHaveLength(1);
+    expect(result[0]).not.toBeInstanceOf(User);
+    expect(result[0]).toEqual({ _id: user._id, name: user.name });
+
+    await expect(findByIds(User.find({ email: user.email }), [user2.id]))
+      .rejects.toThrow(DocumentsNotFoundError);
+  });
+
+  it('should match uppercase hex ids', async () => {
+    const result = await findByIds(User, [user.id.toUpperCase()]);
+    expect(result.map((u) => u.id)).toEqual([user.id]);
+  });
+
+  it('should find documents with string ids', async () => {
+    const result = await findByIds(Tag, ['tag-b', 'tag-a']);
+    expect(result.map((tag) => tag._id)).toEqual(['tag-b', 'tag-a']);
+  });
+
+  it('should reject with a CastError for an invalid id', async () => {
+    await expect(findByIds(User, ['not-a-valid-objectid'])).rejects.toThrow(MongooseError.CastError);
+  });
+
+  it('should reject on queries other than find()', async () => {
+    await expect(findByIds(User.findOne() as any, [user.id]))
+      .rejects.toThrow('findByIds() needs a find() query, got findOne()');
+  });
+});
+
+describe('getPopulatedDocumentId with { optional: true }', () => {
+  it('should return undefined for null and undefined', () => {
+    expect(getPopulatedDocumentId(undefined, { optional: true })).toBeUndefined();
+    expect(getPopulatedDocumentId(null, { optional: true })).toBeUndefined();
+  });
+
+  it('should return the id of a reference that is set', async () => {
+    const comment = await Comment
+      .findOne()
+      .orFail();
+    expect(getPopulatedDocumentId(comment.user, { optional: true })).toBe(user.id);
+  });
+
+  it('should still throw for a value that is not an id', () => {
+    expect(() => getPopulatedDocumentId({} as any, { optional: true }))
+      .toThrow('Expected a populated document or ObjectId, got: object');
+  });
+});
+
+describe('getPopulatedObjectId', () => {
+  it('should return the ObjectId of a reference that is not populated', async () => {
+    const comment = await Comment
+      .findOne()
+      .orFail();
+    const result = getPopulatedObjectId(comment.user);
+    expect(result).toBeInstanceOf(Types.ObjectId);
+    expect(result.equals(user._id)).toBe(true);
+  });
+
+  it('should return the _id of a populated document, hydrated or lean', async () => {
+    const comment = await Comment
+      .findOne()
+      .populate('user')
+      .orFail();
+    expect(getPopulatedObjectId(comment.user).equals(user._id)).toBe(true);
+    const leanComment = await Comment
+      .findOne()
+      .populate('user')
+      .lean()
+      .orFail();
+    expect(getPopulatedObjectId(leanComment.user).equals(user._id)).toBe(true);
+  });
+
+  it('should convert hex strings and ObjectIds created by another copy of bson', () => {
+    const hex = new Types.ObjectId().toHexString();
+    expect(getPopulatedObjectId(hex).toHexString()).toBe(hex);
+    const foreign = getPopulatedObjectId(new ForeignObjectId(hex) as any);
+    expect(foreign).toBeInstanceOf(Types.ObjectId);
+    expect(foreign.toHexString()).toBe(hex);
+  });
+
+  it('should throw for null and undefined, unless optional', () => {
+    expect(() => getPopulatedObjectId(undefined)).toThrow('Expected a populated document or ObjectId, got: undefined');
+    expect(() => getPopulatedObjectId(null)).toThrow('Expected a populated document or ObjectId, got: null');
+    expect(getPopulatedObjectId(undefined, { optional: true })).toBeUndefined();
+    expect(getPopulatedObjectId(null, { optional: true })).toBeUndefined();
+  });
+
+  it('should throw for a document whose _id is not an ObjectId', async () => {
+    const tag = await Tag.findById('tag-a').orFail();
+    expect(() => getPopulatedObjectId(tag)).toThrow();
+  });
+});
+
+describe('toObjectIds', () => {
+  it('should convert hex strings, ObjectIds and documents, in order', () => {
+    const hex = new Types.ObjectId().toHexString();
+    const result = toObjectIds([hex, user2._id, user]);
+    expect(result.every((id) => id instanceof Types.ObjectId)).toBe(true);
+    expect(result.map((id) => id.toHexString())).toEqual([hex, user2.id, user.id]);
+    expect(toObjectIds([])).toEqual([]);
+  });
+
+  it('should name the index of a value that cannot be converted', () => {
+    expect(() => toObjectIds([user._id, 'not-a-valid-objectid']))
+      .toThrow('Cannot convert the value at index 1 to an ObjectId');
+    expect(() => toObjectIds([null as any])).toThrow('Cannot convert the value at index 0 to an ObjectId: Cannot convert null to an ObjectId');
+  });
+});
+
+describe('parseObjectId', () => {
+  it('should parse 24-character hex strings in any case and ObjectIds', () => {
+    const hex = new Types.ObjectId().toHexString();
+    expect(parseObjectId(hex)?.toHexString()).toBe(hex);
+    expect(parseObjectId(hex.toUpperCase())?.toHexString()).toBe(hex);
+    expect(parseObjectId(user._id)).toBe(user._id);
+    expect(parseObjectId(new ForeignObjectId(hex))).toBeInstanceOf(Types.ObjectId);
+  });
+
+  it('should return undefined for anything else, including 12-character strings', () => {
+    expect(parseObjectId('aaaaaaaaaaaa')).toBeUndefined();
+    expect(parseObjectId('not-a-valid-objectid')).toBeUndefined();
+    expect(parseObjectId(null)).toBeUndefined();
+    expect(parseObjectId(undefined)).toBeUndefined();
+    expect(parseObjectId(12)).toBeUndefined();
+    expect(parseObjectId(user)).toBeUndefined();
+  });
+});
+
+describe('toIdSet', () => {
+  it('should collect the distinct ids of ids, documents and references', async () => {
+    const comment = await Comment
+      .findOne()
+      .orFail();
+    const result = toIdSet([user._id, user.id, user2, null, undefined, comment.user]);
+    expect([...result]).toEqual([user.id, user2.id]);
+  });
+
+  it('should throw for a value that is not an id', () => {
+    expect(() => toIdSet([user._id, {} as any])).toThrow(TypeError);
+  });
+});
+
+describe('includesId', () => {
+  it('should find an id among ids and documents', () => {
+    expect(includesId([user2._id, user], user.id)).toBe(true);
+    expect(includesId([user2._id], user)).toBe(false);
+    expect(includesId([user._id], null)).toBe(false);
+    expect(includesId(new Set([customer.tags[0]]), 'tag-a')).toBe(true);
+  });
+
+  it('should read the id of each item with getId', () => {
+    const participants = [{ member: user2._id }, { member: user }, { member: undefined }];
+    expect(includesId(participants, user.id, (participant) => participant.member)).toBe(true);
+    expect(includesId(participants, new Types.ObjectId(), (p) => p.member)).toBe(false);
+  });
+});
+
+describe('findItemById', () => {
+  it('should return the first item with the id', () => {
+    expect(findItemById([user2, user], user._id)).toBe(user);
+    expect(findItemById([user2, user], new Types.ObjectId())).toBeUndefined();
+  });
+
+  it('should read the id of each item with getId', () => {
+    const participants = [{ member: user2._id, role: 'a' }, { member: user, role: 'b' }];
+    expect(findItemById(participants, user.id, (p) => p.member)).toBe(participants[1]);
   });
 });

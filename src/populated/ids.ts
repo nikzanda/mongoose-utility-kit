@@ -1,4 +1,4 @@
-import { Types } from 'mongoose';
+import { Schema, SchemaType, Types } from 'mongoose';
 
 /**
  * Checks whether a value is a BSON value (ObjectId, UUID, Binary, Decimal128, ...).
@@ -92,6 +92,53 @@ export const idToString = (value: unknown): string | undefined => {
   }
   return undefined;
 };
+
+const HEX_OBJECT_ID = /^[0-9a-f]{24}$/i;
+
+/**
+ * Checks whether a value is the hex string of an ObjectId: 24 hex characters, in any case.
+ * Unlike `ObjectId.isValid()`, any other 12-character string is not accepted.
+ *
+ * @param value - The value to check.
+ * @returns `true` if the value is a 24-character hex string.
+ */
+export const isObjectIdHexString = (value: unknown): value is string => (
+  typeof value === 'string' && HEX_OBJECT_ID.test(value)
+);
+
+/**
+ * Checks whether a schema path holds ObjectIds, directly or in an array.
+ *
+ * @param schema - The schema.
+ * @param path - The path.
+ * @returns `true` if the path is an ObjectId or an array of ObjectIds.
+ */
+const isObjectIdPath = (schema: Schema, path: string): boolean => {
+  const type = schema.path(path) as
+    | (SchemaType & { embeddedSchemaType?: SchemaType; caster?: SchemaType })
+    | undefined;
+  if (!type) {
+    return false;
+  }
+  // The type of the items of an array: `embeddedSchemaType` in Mongoose 9, `caster` in Mongoose 8
+  const itemType = type.embeddedSchemaType ?? type.caster;
+  return type.instance === 'ObjectId' || (type.instance === 'Array' && itemType?.instance === 'ObjectId');
+};
+
+/**
+ * Returns a function that normalizes the ids of a schema path converted to strings, so that they
+ * can be compared: on ObjectId paths, hex strings are lowercased (`new ObjectId(...)` accepts
+ * both cases, `toHexString()` returns lowercase).
+ *
+ * @param schema - The schema.
+ * @param path - The path that holds the ids, e.g. `_id`.
+ * @returns The normalizing function.
+ */
+export const createIdKeyNormalizer = (schema: Schema, path: string): (key: string) => string => (
+  isObjectIdPath(schema, path)
+    ? (key) => (HEX_OBJECT_ID.test(key) ? key.toLowerCase() : key)
+    : (key) => key
+);
 
 /**
  * Checks whether a value can be the id of a reference that is not populated: a raw id or a BSON
