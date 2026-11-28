@@ -129,8 +129,9 @@ dist
 .yarn/install-state.gz
 .pnp.*
 
-# Claude Code
+# Claude Code: local settings and the preview servers of the desktop app
 .claude/settings.local.json
+.claude/launch.json
 
 # Documentation site: generated API reference and VitePress output
 docs/api
