@@ -1,0 +1,52 @@
+{
+  "$schema": "https://typedoc-plugin-markdown.org/schema.json",
+  "entryPoints": [
+    "src/index.ts",
+    "src/dataloader/index.ts"
+  ],
+  "out": "docs/api",
+  "plugin": [
+    "typedoc-plugin-markdown",
+    "typedoc-vitepress-theme"
+  ],
+  "docsRoot": "./docs",
+  "readme": "docs/.vitepress/api-index.md",
+  "mergeReadme": true,
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "excludeExternals": true,
+  "treatWarningsAsErrors": true,
+  "intentionallyNotExported": [
+    "PathsWithValue"
+  ],
+  "categorizeByGroup": false,
+  "categoryOrder": [
+    "Ids",
+    "Populated references",
+    "Finding documents",
+    "Query plugins",
+    "DataLoader",
+    "Types",
+    "*"
+  ],
+  "navigation": {
+    "includeCategories": true,
+    "includeGroups": false
+  },
+  "gitRevision": "main",
+  "sourceLinkTemplate": "https://github.com/nikzanda/mongoose-utility-kit/blob/{gitRevision}/{path}#L{line}",
+  "sort": [
+    "kind",
+    "alphabetical"
+  ],
+  "hidePageHeader": true,
+  "hideBreadcrumbs": true,
+  "useCodeBlocks": true,
+  "parametersFormat": "table",
+  "interfacePropertiesFormat": "table",
+  "sidebar": {
+    "autoConfiguration": true,
+    "pretty": true,
+    "collapsed": false
+  }
+}

@@ -131,3 +131,8 @@ dist
 
 # Claude Code
 .claude/settings.local.json
+
+# Documentation site: generated API reference and VitePress output
+docs/api
+docs/.vitepress/cache
+docs/.vitepress/dist

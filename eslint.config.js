@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 import airbnbBase from './eslint/airbnb-base.js';
 
 export default defineConfig([
-  globalIgnores(['dist/']),
+  globalIgnores(['dist/', 'docs/api/', 'docs/.vitepress/cache/', 'docs/.vitepress/dist/']),
   {
     files: ['**/*.{ts,js,cjs,mjs}'],
     extends: [airbnbBase],
@@ -52,6 +52,8 @@ export default defineConfig([
       'import-x/no-extraneous-dependencies': ['error', {
         devDependencies: [
           '**/tests/**',
+          '**/docs/**',
+          '**/docs/.vitepress/**',
           '**/*.config.{js,cjs,mjs,ts}',
           '**/eslint/**',
         ],
@@ -78,6 +80,19 @@ export default defineConfig([
     files: ['tests/**'],
     languageOptions: {
       globals: globals.jest,
+    },
+  },
+  {
+    // Examples of the documentation: shown in parts, type-checked, never executed
+    files: ['docs/snippets/**'],
+    rules: {
+      '@typescript-eslint/no-unused-vars': 'off',
+      'no-console': 'off',
+      // They import the package by its name, mapped to the sources by tsconfig.json: TypeScript
+      // checks those imports, while these rules would read the built JavaScript
+      'import-x/no-extraneous-dependencies': 'off',
+      'import-x/named': 'off',
+      'import-x/prefer-default-export': 'off',
     },
   },
 ]);
