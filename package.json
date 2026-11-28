@@ -21,7 +21,10 @@
     "CHANGELOG.md"
   ],
   "type": "module",
-  "repository": "git@github.com:nikzanda/mongoose-utility-kit.git",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nikzanda/mongoose-utility-kit.git"
+  },
   "author": "Nicolò Zandarin <nikzanda@hotmail.it>",
   "license": "MIT",
   "engines": {
